@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest
+# 선택: 타임라인을 실제 브라우저(Chrome)에서 검증하는 테스트용. 없으면 해당 테스트는 자동으로 건너뜁니다.
+# playwright   (설치 후 시스템에 Chrome 이 있으면 바로 동작)

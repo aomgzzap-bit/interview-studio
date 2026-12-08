@@ -1,0 +1,9 @@
+# Python 3.10 ~ 3.12 권장.  먼저 `brew install ffmpeg` (macOS) 가 필요합니다.
+streamlit>=1.40
+python-dotenv>=1.0
+python-docx>=1.1   # DOCX 녹취록 생성
+pandas
+numpy
+# WhisperX 는 torch / faster-whisper / pyannote.audio 를 호환 버전으로 함께 설치합니다.
+# (pyannote.audio 버전은 직접 고정하지 말고 whisperx 가 고르도록 두는 것을 권장)
+whisperx
