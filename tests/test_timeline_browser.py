@@ -69,19 +69,46 @@ class TimelineBrowserTest(unittest.TestCase):
         cls.browser.close()
         cls.pw.stop()
 
-    def open(self, segments=SEGMENTS, audio=True, height=560, annotations=None):
+    def open(self, segments=SEGMENTS, audio=True, height=560, annotations=None, focus=None):
         page = self.browser.new_page(viewport={"width": 900, "height": height})
         self.errors = []
         page.on("pageerror", lambda e: self.errors.append(str(e)))
         page.on("console", lambda m: self.errors.append(m.text) if m.type == "error" else None)
         self.addCleanup(page.close)
-        page.set_content(build_timeline_html(segments, self.audio_uri if audio else None, ORDER, annotations))
+        page.set_content(build_timeline_html(segments, self.audio_uri if audio else None, ORDER, annotations, focus))
         if audio:
             page.wait_for_function("document.getElementById('au').readyState >= 1", timeout=10000)
         return page
 
     def tearDown(self):
         self.assertEqual(getattr(self, "errors", []), [], "페이지에서 JS 오류가 발생했습니다")
+
+    # ----- 질문하기 근거 이동 -----
+    def test_focus_marks_row_and_seeks_without_autoplay(self):
+        page = self.open(focus=(10.0, 11.0))
+        page.wait_for_function("Math.abs(document.getElementById('au').currentTime - 11.0) < 0.3")
+        self.assertTrue(page.evaluate("document.querySelector('.row[data-i=\"3\"]').classList.contains('focus')"))
+        self.assertEqual(page.locator(".row.focus").count(), 1)
+        self.assertTrue(page.evaluate("document.getElementById('au').paused"))
+        self.assertTrue(page.evaluate("document.querySelector('.row[data-i=\"3\"]').classList.contains('active')"))
+
+    def test_focus_scrolls_target_into_view(self):
+        segs = [Segment(i * 5.0, i * 5.0 + 4.0, f"발언 번호 {i}", "기자") for i in range(60)]
+        page = self.open(segments=segs, audio=False, height=300, focus=(250.0, 250.0))
+        page.wait_for_timeout(200)
+        inview = page.evaluate(
+            "(function(){var r=document.querySelector('.row.focus').getBoundingClientRect();"
+            "var l=document.getElementById('list').getBoundingClientRect();return r.top>=l.top-1&&r.bottom<=l.bottom+1;})()"
+        )
+        self.assertTrue(inview)
+
+    def test_focus_without_matching_row_does_nothing(self):
+        page = self.open(focus=(777.0, 777.0))
+        self.assertEqual(page.locator(".row.focus").count(), 0)
+
+    def test_no_focus_by_default(self):
+        page = self.open()
+        self.assertEqual(page.locator(".row.focus").count(), 0)
 
     # ----- 클릭 재생 + 강조 -----
     def test_clicking_timestamp_plays_from_that_utterance_and_highlights_it(self):

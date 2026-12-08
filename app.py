@@ -21,6 +21,7 @@ from interview_studio.logging_setup import LOG_FILE_NAME, MEMORY_HANDLER, setup_
 from interview_studio.merge import group_turns
 from interview_studio.models import format_timestamp
 from interview_studio.notes import AnalysisState, build_annotations
+from interview_studio.qa_ui import render_qa_tab
 from interview_studio.pipeline import STAGE_LABELS, PipelineError, PipelineOptions, run_pipeline
 from interview_studio.storage import StorageError, Workspace, audio_fingerprint
 from interview_studio.timeline import audio_data_uri, build_timeline_html
@@ -32,7 +33,7 @@ logger = setup_logging(settings)
 workspace = Workspace(settings.workspace_dir) if settings.autosave else None
 AVATARS = ["🎤", "🧑‍💼", "👤", "🗣️", "🧑"]
 ANALYSIS_KEYS = ("a_state", "analysis_cache", "tl_analysis_cache", "report_cache", "searches", "an_flash",
-                 "notes_error", "notes_load_failed", "custom_topic_cache")
+                 "notes_error", "notes_load_failed", "custom_topic_cache", "qa_cache", "qa_current", "tl_focus")
 SESSION_KEYS = ("file_id", "audio_bytes", "audio_name", "fp", "edit", "player", "export_cache", "save_error",
                 "flash") + ANALYSIS_KEYS
 
@@ -283,8 +284,8 @@ if edit is not None:
     c4.metric("수정한 문장", len(changed))
     c5.metric("처리 시간", f"{sum(result.timings.values()):.0f}초")
 
-    tab_tl, tab_talk, tab_edit, tab_spk, tab_an, tab_export = st.tabs(
-        ["⏱️ 타임라인", "💬 대화록", "✏️ 편집", "👥 화자 관리", "🔍 분석", "📥 내보내기"]
+    tab_tl, tab_talk, tab_edit, tab_spk, tab_an, tab_qa, tab_export = st.tabs(
+        ["⏱️ 타임라인", "💬 대화록", "✏️ 편집", "👥 화자 관리", "🔍 분석", "🗨️ 질문하기", "📥 내보내기"]
     )
 
     # ── 타임라인 ──
@@ -328,7 +329,7 @@ if edit is not None:
             st.warning(f"분석 표시를 만들지 못했습니다(타임라인은 그대로 표시합니다): {exc}")
         try:
             components.html(
-                build_timeline_html([s for _, s in view], player["uri"], order, annotations),
+                build_timeline_html([s for _, s in view], player["uri"], order, annotations, st.session_state.get("tl_focus")),
                 height=620, scrolling=False,
             )
         except Exception as exc:  # noqa: BLE001
@@ -487,6 +488,19 @@ if edit is not None:
                 raise
             logger.exception("분석 탭 오류")
             st.error(f"분석 화면을 표시하지 못했습니다: {exc}")
+
+    # ── 질문하기 ──
+    with tab_qa:
+        try:
+            render_qa_tab(
+                st, components, edit, st.session_state, st.session_state.get("player"), order,
+                on_focus=st.rerun,  # 이동 위치를 '타임라인' 탭에도 바로 반영
+            )
+        except Exception as exc:  # noqa: BLE001 - 질문 탭 오류가 다른 탭을 막지 않도록
+            if type(exc).__name__ in ("RerunException", "StopException", "Rerun"):
+                raise
+            logger.exception("질문하기 탭 오류")
+            st.error(f"질문 화면을 표시하지 못했습니다: {exc}")
 
     # ── 내보내기 ──
     with tab_export:

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Optional
 
 _TOKEN_RE = re.compile(r"\d[\d,]*(?:\.\d+)?|[A-Za-z]+|[가-힣]+")
 
@@ -105,7 +106,15 @@ def compact_with_map(text: str) -> tuple[str, list[int]]:
     return "".join(chars), idx
 
 
-def find_all(text: str, query: str, anywhere: bool = False) -> list[tuple[int, int]]:
+Prepared = tuple  # (공백 제거 문자열, 각 글자의 원문 인덱스)
+
+
+def prepare(text: str) -> Prepared:
+    """같은 문장을 여러 번 검색할 때 공백 제거 변환을 한 번만 하도록 미리 만들어 둔다."""
+    return compact_with_map(text)
+
+
+def find_all(text: str, query: str, anywhere: bool = False, prepared: Optional[Prepared] = None) -> list[tuple[int, int]]:
     """원문에서 query 가 나타난 (시작, 끝) 위치 목록.
 
     - 공백 차이는 무시한다(인식 결과의 띄어쓰기 흔들림 대응): '물가 상승' 으로 '물가상승' 도 찾는다.
@@ -115,7 +124,7 @@ def find_all(text: str, query: str, anywhere: bool = False) -> list[tuple[int, i
     q = "".join(query.split()).lower()
     if not q:
         return []
-    compact, idx = compact_with_map(text)
+    compact, idx = prepared if prepared is not None else compact_with_map(text)
     spans: list[tuple[int, int]] = []
     pos = 0
     while True:
@@ -135,3 +144,61 @@ def extend_to_token_end(text: str, end: int) -> int:
     while end < len(text) and not text[end].isspace() and text[end] not in ".,?!…\"'”’)]":
         end += 1
     return end
+
+
+# ───────────────────────────── 질문 문장 처리 ─────────────────────────────
+# 질문 끝의 서술어(‘추경했다고 했지’ → ‘추경’). 긴 것부터 시도한다.
+_PREDICATE = sorted(
+    [
+        "했다고", "했다는", "했는데", "했습니까", "했습니다", "했나요", "했어요", "했죠", "했지", "했나", "했던", "했다", "했고",
+        "하는지", "하는데", "한다고", "하다고", "하나요", "하죠", "하나", "한다", "하는", "하고",
+        "됐다고", "됐나요", "됐죠", "됐지", "됐나", "됐다", "된다고", "되는지", "되나요", "되나", "된다",
+        "이라고", "라고", "이었죠", "였죠", "이죠", "이지", "인가요", "인지", "인가", "입니까",
+        "있나요", "있죠", "있지", "있나", "없나요", "없죠", "없지", "없나",
+        "맞나요", "맞죠", "맞지", "맞나", "말했나요", "말했죠", "말했지", "말했나", "말했다고", "말했",
+        "했어요", "했어", "했니", "했을까", "한가요", "한지", "인데", "이야", "예요", "에요",
+    ],
+    key=len,
+    reverse=True,
+)
+
+QUESTION_STOP = frozenset(
+    """
+    얼마 얼마나 몇 누가 누구 언제 어디 어디서 무엇 뭐 뭐라고 어떻게 어떤 왜 어느 무슨 알려 알려줘 알려주세요 말해 말해줘
+    했지 했나 했죠 했다고 맞지 맞나 맞아 맞죠 있나 있지 없나 없지 이번 이번에 지난 최근 혹시 대해 대한 관련 관해 에서 라고 했는데
+    인터뷰 녹취 녹취록 발언 말씀 언급 얘기 이야기 내용 질문 답변 해줘 해주세요 찾아줘 찾아 보여줘
+    """.split()
+)
+
+
+def strip_predicate(token: str) -> str:
+    """질문 속 단어에서 서술 어미를 떼어 낸다. 한글 2자 미만이 되면 그대로 둔다."""
+    if not re.fullmatch(r"[가-힣]+", token):
+        return token
+    for suf in _PREDICATE:
+        if token.endswith(suf) and len(token) - len(suf) >= 2:
+            return token[: -len(suf)]
+    return token
+
+
+def query_terms(question: str) -> list[str]:
+    """질문에서 검색에 쓸 핵심 단어(어간)만 순서대로 뽑는다. 의문사·서술어·불용어는 제외하고 중복은 하나로."""
+    out: list[str] = []
+    for tok in tokens(question):
+        raw = tok.text.lower()
+        if raw in QUESTION_STOP or raw in STOPWORDS or raw in _PREDICATE or raw.startswith("얼마"):
+            continue
+        t = stem(strip_predicate(raw))
+        if re.fullmatch(r"[가-힣][를을은는이가도만]", t):
+            continue  # '수를' 같은 한 글자 명사+조사
+        if re.fullmatch(r"[가-힣]{3,}", t) and t.endswith("다"):
+            t = t[:-1]  # 올랐다 → 올랐 (올랐고·올랐습니다 도 찾도록 어간만)
+        if t in QUESTION_STOP or t in STOPWORDS or t.isdigit():
+            continue
+        if len(t) < 2 and not re.fullmatch(r"[a-z0-9]+", t):
+            continue
+        if len(t) < 2:
+            continue
+        if t not in out:
+            out.append(t)
+    return out

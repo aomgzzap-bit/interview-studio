@@ -333,7 +333,7 @@ class AppSmokeTest(unittest.TestCase):
         self.assertEqual(h.msgs("error"), [])
         self.assertEqual(len(self.pipeline_calls), 1)
         self.assertEqual(self.pipeline_calls[0][2], "interview.wav")
-        self.assertEqual(h.tab_labels, ["⏱️ 타임라인", "💬 대화록", "✏️ 편집", "👥 화자 관리", "🔍 분석", "📥 내보내기"])
+        self.assertEqual(h.tab_labels, ["⏱️ 타임라인", "💬 대화록", "✏️ 편집", "👥 화자 관리", "🔍 분석", "🗨️ 질문하기", "📥 내보내기"])
         self.assertIsInstance(h.state["edit"], EditSession)
         # 원본/편집본이 따로 저장된다
         self.assertTrue((self.workspace / self.fp / "original.json").is_file())

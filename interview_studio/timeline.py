@@ -136,12 +136,15 @@ def build_timeline_html(
     audio_src: Optional[str],
     speaker_order: Optional[dict[str, int]] = None,
     annotations: Optional[Iterable[Annotation]] = None,
+    focus: Optional[tuple[float, float]] = None,
 ) -> str:
     """타임라인 HTML 문서를 만든다.
 
     segments    : 화자 이름이 적용된 문장 목록 (단어 시간이 있으면 단어 보기가 활성화됨)
     audio_src   : 'data:...' URI 또는 URL. None 이면 재생 없이 표시만 한다.
     speaker_order: 화자 이름 → 색상 순번
+    focus       : (문장 시작 시각, 이동할 재생 위치). 질문하기의 근거 이동용. 해당 발언으로 스크롤·표시하고
+                  재생 위치만 옮긴다(자동 재생 없음). 일치하는 발언이 없으면 아무것도 하지 않는다.
     annotations : 발언에 덧붙일 분석 칩·기자 메모(없으면 기존 화면과 동일). 원문은 바꾸지 않고 별도 줄로 표시한다.
     """
     ordered = sorted(segments, key=lambda s: (s.start, s.end))  # 재생 위치 탐색(이진 탐색)을 위해 정렬 보장
@@ -170,9 +173,10 @@ def build_timeline_html(
         "AUDIO_BLOCK": audio_block,
         "ROWS": body,
         "AUDIO_SRC": _js_string(audio_src),
+        "FOCUS": json.dumps([float(focus[0]), float(focus[1])]) if focus else "null",
     }
     # 단일 패스 치환: 삽입된 내용(녹취 텍스트 등)에 같은 표식이 있어도 다시 치환되지 않는다
-    return re.sub(r"__(AUDIO_BLOCK|ROWS|AUDIO_SRC|ANN_CONTROLS)__", lambda m: values[m.group(1)], _TEMPLATE)
+    return re.sub(r"__(AUDIO_BLOCK|ROWS|AUDIO_SRC|ANN_CONTROLS|FOCUS)__", lambda m: values[m.group(1)], _TEMPLATE)
 
 
 _TEMPLATE = r"""<!doctype html>
@@ -202,6 +206,7 @@ audio{flex:1 1 300px;min-width:240px;height:36px}
 border-left:3px solid var(--c);border-radius:0 8px 8px 0;transition:background .12s}
 .row.run{margin-top:10px}
 .row.active{background:var(--hl);border-left-color:var(--hlbar)}
+.row.focus{outline:2px solid var(--hlbar);outline-offset:-2px}
 .meta{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0}
 .badge{font-weight:700;font-size:12.5px;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);
 padding:0 9px;border-radius:999px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -255,6 +260,7 @@ __ROWS__
 <script>
 (function(){
   var AUDIO_SRC = __AUDIO_SRC__;
+  var FOCUS = __FOCUS__;                 // [문장 시작, 이동 위치] 또는 null
   var GRACE = 0.6;                       // 발언이 끝난 뒤에도 이 시간(초)까지는 강조 유지
   var au = document.getElementById('au');
   var wrap = document.getElementById('wrap');
@@ -384,6 +390,20 @@ __ROWS__
           .catch(function(){ au.src = AUDIO_SRC; });
       } else {
         au.src = AUDIO_SRC;
+      }
+    }
+  }
+  // 질문하기에서 넘어온 근거 위치: 해당 발언을 표시하고 재생 위치만 옮긴다(자동 재생 없음)
+  if (FOCUS){
+    var fi = -1, best = 0.05;
+    for (var q = 0; q < S.length; q++){ var d = Math.abs(S[q] - FOCUS[0]); if (d < best){ best = d; fi = q; } }
+    if (fi >= 0){
+      rows[fi].classList.add('focus');
+      list.scrollTop = Math.max(0, rows[fi].offsetTop - list.clientHeight / 3);
+      note('질문 근거 위치입니다. 재생 버튼이나 시각을 눌러 들어 보세요.');
+      if (au){
+        var seekFocus = function(){ try { au.currentTime = FOCUS[1]; } catch (e) {} update(); };
+        if (au.readyState >= 1) seekFocus(); else au.addEventListener('loadedmetadata', seekFocus, {once: true});
       }
     }
   }
